@@ -1,0 +1,31 @@
+# Electricity price dashboard (custom card v1.0.0)
+# Requires the dashboard resource /local/sommerhulen-electricity-card.js?v=1.0.0 (JavaScript module).
+# The ?v= value must match CARD_VERSION in the card file; change it on every new version.
+# All numbers come from sensors in HA (see ha_config/templates/electricity_price.yaml);
+# the card only displays them.
+title: Electricity price
+views:
+  - title: Overview
+    path: overview
+    icon: mdi:lightning-bolt
+    # Panel view: one card that fills the whole width (phone and PC).
+    type: panel
+    cards:
+      - type: custom:sommerhulen-electricity-card
+        area_label: DK2
+        entities:
+          current_price: sensor.electricity_price_current_price_vat
+          current_vs_average: sensor.electricity_price_current_vs_next_24h_average
+          level: sensor.electricity_price_level
+          average: sensor.electricity_price_next_24h_average
+          lowest: sensor.electricity_price_next_24h_lowest
+          highest: sensor.electricity_price_next_24h_highest
+          cheap_period: sensor.electricity_price_cheap_period
+          cheapest_3h_start: sensor.electricity_price_cheapest_3h_start
+          cheapest_3h_average: sensor.electricity_price_cheapest_3h_average
+          peak_period: sensor.electricity_price_peak_period
+          dishwasher_best_start: sensor.dishwasher_best_start_time
+          dishwasher_cost_now: sensor.dishwasher_cost_if_started_now
+          dishwasher_cost_best: sensor.dishwasher_cost_at_best_start
+          dishwasher_saving: sensor.dishwasher_saving_at_best_start
+          outlook: sensor.electricity_price_outlook

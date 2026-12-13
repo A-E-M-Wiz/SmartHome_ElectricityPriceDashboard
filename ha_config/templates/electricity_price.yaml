@@ -1,0 +1,331 @@
+# Electricity price – calculated sensors (deployed to /config/templates/electricity_price.yaml)
+#
+# All price logic for the dashboard lives here, not in the dashboard card.
+# One trigger-based block: the shared data (15-min prices and hourly prices for the
+# next 24 h) is calculated once per trigger and used by every sensor below, so they
+# always agree with each other.
+#
+# Data sources (Stromligning integration, total price incl. tariffs, taxes and VAT):
+#   sensor.electricity_price_daily_prices  – known prices (raw_today + raw_tomorrow)
+#   sensor.electricity_price_forecasts_vat – hourly forecast, used after the last known price
+#
+# Thresholds are fixed here on purpose (owner's decision 2026-12-10). Change them below
+# and reload "Template entities" (Developer tools -> YAML) to apply.
+
+- triggers:
+    - trigger: time_pattern
+      minutes: "/1"
+    - trigger: homeassistant
+      event: start
+    - trigger: event
+      event_type: event_template_reloaded
+    - trigger: state
+      entity_id:
+        - sensor.electricity_price_daily_prices
+        - sensor.electricity_price_forecasts_vat
+        - sensor.electricity_price_current_price_vat
+        - sensor.dishwasher_cost_if_started_now
+        - sensor.dishwasher_cost_at_best_start
+  actions:
+    - variables:
+        # Thresholds
+        cheap_factor: 0.9          # hour is "cheap" at or below 90 % of the next-24 h average
+        expensive_factor: 1.1      # hour is "expensive" at or above 110 % of the next-24 h average
+        range_low_pct: 25          # "Near the low" when the current price is in the lowest 25 % of the range
+        range_high_pct: 75         # "Near the peak" when it is in the highest 25 % of the range
+        start_now_saving_kr: 0.10  # recommend "start now" if waiting saves less than this
+        # Next 24 h as 96 x 15-min slots from the current slot (v = price, t = start)
+        quarters: >-
+          {%- set s = 'sensor.electricity_price_daily_prices' -%}
+          {%- set known = (state_attr(s, 'raw_today') or []) + (state_attr(s, 'raw_tomorrow') or []) -%}
+          {%- set ns = namespace(v=[], t=[]) -%}
+          {%- for p in known if p.end > now() -%}
+            {%- set ns.v = ns.v + [p.value] -%}
+            {%- set ns.t = ns.t + [p.start.isoformat()] -%}
+          {%- endfor -%}
+          {%- set last_end = known[-1].end if known else now() -%}
+          {%- for p in state_attr('sensor.electricity_price_forecasts_vat', 'prices') or [] if p.start >= last_end -%}
+            {%- for q in range(4) -%}
+              {%- set ns.v = ns.v + [p.price] -%}
+              {%- set ns.t = ns.t + [(p.start + timedelta(minutes=15 * q)).isoformat()] -%}
+            {%- endfor -%}
+          {%- endfor -%}
+          {{ {'v': ns.v[:96], 't': ns.t[:96]} }}
+        # Next 24 h as hourly averages from the start of the current hour
+        hours: >-
+          {%- set s = 'sensor.electricity_price_daily_prices' -%}
+          {%- set known = (state_attr(s, 'raw_today') or []) + (state_attr(s, 'raw_tomorrow') or []) -%}
+          {%- set fc = state_attr('sensor.electricity_price_forecasts_vat', 'prices') or [] -%}
+          {%- set h0 = now().replace(minute=0, second=0, microsecond=0) -%}
+          {%- set ns = namespace(out=[]) -%}
+          {%- for i in range(24) -%}
+            {%- set hs = h0 + timedelta(hours=i) -%}
+            {%- set he = hs + timedelta(hours=1) -%}
+            {%- set k = known | selectattr('start', 'ge', hs) | selectattr('start', 'lt', he) | map(attribute='value') | list -%}
+            {%- set f = fc | selectattr('start', 'ge', hs) | selectattr('start', 'lt', he) | map(attribute='price') | list -%}
+            {%- if k -%}
+              {%- set ns.out = ns.out + [{'start': hs.isoformat(), 'price': (k | sum / k | length) | round(4), 'forecast': false}] -%}
+            {%- elif f -%}
+              {%- set ns.out = ns.out + [{'start': hs.isoformat(), 'price': (f | sum / f | length) | round(4), 'forecast': true}] -%}
+            {%- endif -%}
+          {%- endfor -%}
+          {{ ns.out }}
+        current: "{{ states('sensor.electricity_price_current_price_vat') | float(none) }}"
+        # End of the known (published) prices
+        known_end: >-
+          {%- set s = 'sensor.electricity_price_daily_prices' -%}
+          {%- set known = (state_attr(s, 'raw_today') or []) + (state_attr(s, 'raw_tomorrow') or []) -%}
+          {{ known[-1].end.isoformat() if known else none }}
+        # All known hours from the start of the current hour (11–35 hours, depending on the time of day)
+        known_hours: >-
+          {%- set s = 'sensor.electricity_price_daily_prices' -%}
+          {%- set known = (state_attr(s, 'raw_today') or []) + (state_attr(s, 'raw_tomorrow') or []) -%}
+          {%- set last_end = known[-1].end if known else now() -%}
+          {%- set h0 = now().replace(minute=0, second=0, microsecond=0) -%}
+          {%- set ns = namespace(out=[]) -%}
+          {%- for i in range(48) -%}
+            {%- set hs = h0 + timedelta(hours=i) -%}
+            {%- if hs < last_end -%}
+              {%- set k = known | selectattr('start', 'ge', hs) | selectattr('start', 'lt', hs + timedelta(hours=1)) | map(attribute='value') | list -%}
+              {%- if k -%}
+                {%- set ns.out = ns.out + [{'start': hs.isoformat(), 'price': (k | sum / k | length) | round(4)}] -%}
+              {%- endif -%}
+            {%- endif -%}
+          {%- endfor -%}
+          {{ ns.out }}
+        # All known hours from midnight today, including the hours that have passed (used for daily peaks)
+        day_hours: >-
+          {%- set s = 'sensor.electricity_price_daily_prices' -%}
+          {%- set known = (state_attr(s, 'raw_today') or []) + (state_attr(s, 'raw_tomorrow') or []) -%}
+          {%- set last_end = known[-1].end if known else now() -%}
+          {%- set h0 = today_at('00:00') -%}
+          {%- set ns = namespace(out=[]) -%}
+          {%- for i in range(48) -%}
+            {%- set hs = h0 + timedelta(hours=i) -%}
+            {%- if hs < last_end -%}
+              {%- set k = known | selectattr('start', 'ge', hs) | selectattr('start', 'lt', hs + timedelta(hours=1)) | map(attribute='value') | list -%}
+              {%- if k -%}
+                {%- set ns.out = ns.out + [{'start': hs.isoformat(), 'price': (k | sum / k | length) | round(4)}] -%}
+              {%- endif -%}
+            {%- endif -%}
+          {%- endfor -%}
+          {{ ns.out }}
+        # The first 24 forecast hours after the last known price
+        forecast_hours: >-
+          {%- set s = 'sensor.electricity_price_daily_prices' -%}
+          {%- set known = (state_attr(s, 'raw_today') or []) + (state_attr(s, 'raw_tomorrow') or []) -%}
+          {%- set last_end = known[-1].end if known else now() -%}
+          {%- set ns = namespace(out=[]) -%}
+          {%- for p in state_attr('sensor.electricity_price_forecasts_vat', 'prices') or [] if p.start >= last_end -%}
+            {%- if ns.out | length < 24 -%}
+              {%- set ns.out = ns.out + [{'start': p.start.isoformat(), 'price': p.price | round(4)}] -%}
+            {%- endif -%}
+          {%- endfor -%}
+          {{ ns.out }}
+    - variables:
+        average: "{{ (quarters.v | sum / quarters.v | length) | round(4) if quarters.v else none }}"
+        lowest: "{{ (hours | sort(attribute='price') | first) if hours else none }}"
+        highest: "{{ (hours | sort(attribute='price', reverse=true) | first) if hours else none }}"
+    # Periods follow the bar colours: same thresholds as the price level (cheap/expensive vs. the
+    # next-24 h average), so the Peak and Cheap period tiles always match the orange/green bars.
+    - variables:
+        expensive_above: "{{ average * expensive_factor if average is not none else none }}"
+        cheap_below: "{{ average * cheap_factor if average is not none else none }}"
+        # Daily peaks: for each known day (today, then tomorrow) take the most expensive hour and
+        # extend it to both sides while the hour is "expensive" (orange). Whole hours. A day with
+        # no expensive hour has no peak. Only peaks that have not ended yet, in time order.
+        # The first one is the "Peak period" (current or next), the second one is the "next peak".
+        daily_peaks: >-
+          {%- set d = namespace(days=[], res=[]) -%}
+          {%- if expensive_above is not none -%}
+          {%- for h in day_hours -%}
+            {%- if h.start[:10] not in d.days -%}{%- set d.days = d.days + [h.start[:10]] -%}{%- endif -%}
+          {%- endfor -%}
+          {%- for day in d.days -%}
+            {%- set dh = day_hours | selectattr('start', 'match', day) | list -%}
+            {%- set p = dh | map(attribute='price') | list -%}
+            {%- set hi = p | max -%}
+            {%- set thr = expensive_above -%}
+            {%- set i = p.index(hi) -%}
+            {%- set r = namespace(a=i, b=i, left=true, right=true) -%}
+            {%- for j in range(1, p | length) -%}
+              {%- if r.left and i - j >= 0 and p[i - j] >= thr -%}{%- set r.a = i - j -%}{%- else -%}{%- set r.left = false -%}{%- endif -%}
+              {%- if r.right and i + j < p | length and p[i + j] >= thr -%}{%- set r.b = i + j -%}{%- else -%}{%- set r.right = false -%}{%- endif -%}
+            {%- endfor -%}
+            {%- set end = as_datetime(dh[r.b].start) + timedelta(hours=1) -%}
+            {%- if hi >= thr and end > now() -%}
+              {%- set run = p[r.a:r.b + 1] -%}
+              {%- set d.res = d.res + [{'start': dh[r.a].start, 'end': end.isoformat(), 'hours': run | length,
+                                        'average': (run | sum / run | length) | round(4), 'threshold': thr | round(4)}] -%}
+            {%- endif -%}
+          {%- endfor -%}
+          {%- endif -%}
+          {{ d.res }}
+        # Cheap period: the cheapest known hour (from now), extended to both sides while the hour
+        # is "cheap" (green). none if no known hour is cheap.
+        cheap_period: >-
+          {%- set p = known_hours | map(attribute='price') | list -%}
+          {%- if p and cheap_below is not none and p | min <= cheap_below -%}
+            {%- set lo = p | min -%}
+            {%- set thr = cheap_below -%}
+            {%- set i = p.index(lo) -%}
+            {%- set ns = namespace(a=i, b=i, left=true, right=true) -%}
+            {%- for j in range(1, p | length) -%}
+              {%- if ns.left and i - j >= 0 and p[i - j] <= thr -%}{%- set ns.a = i - j -%}{%- else -%}{%- set ns.left = false -%}{%- endif -%}
+              {%- if ns.right and i + j < p | length and p[i + j] <= thr -%}{%- set ns.b = i + j -%}{%- else -%}{%- set ns.right = false -%}{%- endif -%}
+            {%- endfor -%}
+            {%- set run = p[ns.a:ns.b + 1] -%}
+            {{ {'start': known_hours[ns.a].start,
+                'end': (as_datetime(known_hours[ns.b].start) + timedelta(hours=1)).isoformat(),
+                'hours': run | length,
+                'average': (run | sum / run | length) | round(4),
+                'threshold': thr | round(4)} }}
+          {%- else -%}{{ none }}{%- endif -%}
+  sensor:
+    - name: "Electricity price – Next 24 h average"
+      unique_id: electricity_price_next_24h_average
+      default_entity_id: sensor.electricity_price_next_24h_average
+      unit_of_measurement: "kr/kWh"
+      state_class: measurement
+      icon: mdi:approximately-equal
+      availability: "{{ average is not none }}"
+      state: "{{ average | round(3) }}"
+
+    - name: "Electricity price – Next 24 h lowest"
+      unique_id: electricity_price_next_24h_lowest
+      default_entity_id: sensor.electricity_price_next_24h_lowest
+      unit_of_measurement: "kr/kWh"
+      state_class: measurement
+      icon: mdi:arrow-down-bold
+      availability: "{{ lowest is not none }}"
+      state: "{{ lowest.price | round(3) }}"
+      attributes:
+        start: "{{ lowest.start }}"
+        forecast: "{{ lowest.forecast }}"
+
+    - name: "Electricity price – Next 24 h highest"
+      unique_id: electricity_price_next_24h_highest
+      default_entity_id: sensor.electricity_price_next_24h_highest
+      unit_of_measurement: "kr/kWh"
+      state_class: measurement
+      icon: mdi:arrow-up-bold
+      availability: "{{ highest is not none }}"
+      state: "{{ highest.price | round(3) }}"
+      attributes:
+        start: "{{ highest.start }}"
+        forecast: "{{ highest.forecast }}"
+
+    # Peak period (variable length) – state = start of the current or next daily peak.
+    # next_* = the daily peak after that one (none until tomorrow's prices are published).
+    - name: "Electricity price – Peak period"
+      unique_id: electricity_price_peak_period
+      default_entity_id: sensor.electricity_price_peak_period
+      device_class: timestamp
+      icon: mdi:alert-octagon-outline
+      availability: "{{ daily_peaks | length > 0 }}"
+      state: "{{ daily_peaks[0].start if daily_peaks else none }}"
+      attributes:
+        end: "{{ daily_peaks[0].end if daily_peaks else none }}"
+        hours: "{{ daily_peaks[0].hours if daily_peaks else none }}"
+        average: "{{ (daily_peaks[0].average | round(3)) if daily_peaks else none }}"
+        threshold: "{{ (daily_peaks[0].threshold | round(3)) if daily_peaks else none }}"
+        next_start: "{{ daily_peaks[1].start if daily_peaks | length > 1 else none }}"
+        next_end: "{{ daily_peaks[1].end if daily_peaks | length > 1 else none }}"
+        next_hours: "{{ daily_peaks[1].hours if daily_peaks | length > 1 else none }}"
+        next_average: "{{ (daily_peaks[1].average | round(3)) if daily_peaks | length > 1 else none }}"
+
+    # Cheap period (variable length) – state = start, used by the dashboard "Cheap period" tile
+    - name: "Electricity price – Cheap period"
+      unique_id: electricity_price_cheap_period
+      default_entity_id: sensor.electricity_price_cheap_period
+      device_class: timestamp
+      icon: mdi:leaf
+      availability: "{{ cheap_period is not none }}"
+      state: "{{ cheap_period.start if cheap_period else none }}"
+      attributes:
+        end: "{{ cheap_period.end if cheap_period else none }}"
+        hours: "{{ cheap_period.hours if cheap_period else none }}"
+        average: "{{ (cheap_period.average | round(3)) if cheap_period else none }}"
+        threshold: "{{ (cheap_period.threshold | round(3)) if cheap_period else none }}"
+
+    # Price level now (state) and per hour (attribute "hours") – used by the dashboard
+    # to colour the bars, and available to automations.
+    - name: "Electricity price – Level"
+      unique_id: electricity_price_level
+      default_entity_id: sensor.electricity_price_level
+      icon: mdi:speedometer
+      availability: "{{ average is not none and current is not none }}"
+      state: >-
+        {{ 'cheap' if current <= average * cheap_factor
+           else 'expensive' if current >= average * expensive_factor
+           else 'normal' }}
+      attributes:
+        average: "{{ average }}"
+        cheap_below: "{{ (average * cheap_factor) | round(4) }}"
+        expensive_above: "{{ (average * expensive_factor) | round(4) }}"
+        # Where the current price sits between the next-24 h lowest (0) and highest (100) hour
+        range_position: >-
+          {%- if lowest and highest and highest.price > lowest.price -%}
+            {{ ([0, [100, (current - lowest.price) / (highest.price - lowest.price) * 100] | min] | max) | round(0) }}
+          {%- else -%}50{%- endif -%}
+        range_label: >-
+          {%- set p = ((current - lowest.price) / (highest.price - lowest.price) * 100)
+                      if lowest and highest and highest.price > lowest.price else 50 -%}
+          {{ 'low' if p <= range_low_pct else 'peak' if p >= range_high_pct else 'mid' }}
+        hours: >-
+          {%- set ns = namespace(out=[]) -%}
+          {%- for h in hours -%}
+            {%- set lvl = 'cheap' if h.price <= average * cheap_factor
+                          else 'expensive' if h.price >= average * expensive_factor
+                          else 'normal' -%}
+            {%- set ns.out = ns.out + [dict(h, level=lvl)] -%}
+          {%- endfor -%}
+          {{ ns.out }}
+
+    # Price outlook for the dashboard chart: all known hours plus the next 24 forecast hours.
+    # Levels use the same thresholds as "Level" (relative to the next-24 h average), so the
+    # colours mean the same everywhere. State = when the known (published) prices end.
+    - name: "Electricity price – Outlook"
+      unique_id: electricity_price_outlook
+      default_entity_id: sensor.electricity_price_outlook
+      device_class: timestamp
+      icon: mdi:chart-timeline-variant
+      availability: "{{ known_end is not none and average is not none }}"
+      state: "{{ known_end }}"
+      attributes:
+        known: >-
+          {%- set ns = namespace(out=[]) -%}
+          {%- for h in known_hours -%}
+            {%- set lvl = 'cheap' if h.price <= average * cheap_factor
+                          else 'expensive' if h.price >= average * expensive_factor
+                          else 'normal' -%}
+            {%- set ns.out = ns.out + [dict(h, level=lvl)] -%}
+          {%- endfor -%}
+          {{ ns.out }}
+        forecast: >-
+          {%- set ns = namespace(out=[]) -%}
+          {%- for h in forecast_hours -%}
+            {%- set lvl = 'cheap' if h.price <= average * cheap_factor
+                          else 'expensive' if h.price >= average * expensive_factor
+                          else 'normal' -%}
+            {%- set ns.out = ns.out + [dict(h, level=lvl)] -%}
+          {%- endfor -%}
+          {{ ns.out }}
+
+    - name: "Dishwasher – Saving at best start"
+      unique_id: dishwasher_saving_at_best_start
+      default_entity_id: sensor.dishwasher_saving_at_best_start
+      unit_of_measurement: "kr"
+      state_class: measurement
+      icon: mdi:piggy-bank-outline
+      availability: >-
+        {{ states('sensor.dishwasher_cost_if_started_now') | is_number
+           and states('sensor.dishwasher_cost_at_best_start') | is_number }}
+      state: >-
+        {{ ([0, states('sensor.dishwasher_cost_if_started_now') | float
+               - states('sensor.dishwasher_cost_at_best_start') | float] | max) | round(2) }}
+      attributes:
+        recommendation: >-
+          {%- set s = states('sensor.dishwasher_cost_if_started_now') | float(0)
+                      - states('sensor.dishwasher_cost_at_best_start') | float(0) -%}
+          {{ 'start_now' if s < start_now_saving_kr else 'wait' }}
