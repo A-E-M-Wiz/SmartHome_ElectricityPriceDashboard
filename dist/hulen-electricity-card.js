@@ -10,8 +10,8 @@
  * Chart: wide cards show past 24 h | all known prices | next 24 forecast hours in one chart;
  * narrow cards show one part at a time (buttons). Too many bars -> the chart scrolls sideways.
  *
- * Install: copy to /config/www/hulen-electricity-card.js and add the dashboard
- * resource /local/hulen-electricity-card.js?v=<N> (JavaScript module).
+ * Install: via Marketplace/HACS ("Add from a GitHub link", type Dashboard), or copy to
+ * /config/www/ and add the dashboard resource /local/hulen-electricity-card.js?v=<N> (JavaScript module).
  *
  * Configuration – every entity is required:
  *   type: custom:hulen-electricity-card
@@ -36,7 +36,7 @@
  *     dishwasher_saving:    sensor.dishwasher_saving_at_best_start             # attribute "recommendation"
  */
 
-const CARD_VERSION = '1.0.1';
+const CARD_VERSION = '1.1.0';
 const HOUR = 3600000;
 
 const REQUIRED_ENTITIES = [

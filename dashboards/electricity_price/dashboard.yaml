@@ -1,5 +1,6 @@
-# Electricity price dashboard (custom card v1.0.1)
-# Requires the dashboard resource /local/hulen-electricity-card.js?v=1.0.1 (JavaScript module).
+# Electricity price dashboard (custom card v1.1.0)
+# Requires the card, installed via Marketplace/HACS (adds the resource itself) or as the
+# dashboard resource /local/hulen-electricity-card.js?v=1.1.0 (JavaScript module).
 # The ?v= value must match CARD_VERSION in the card file; change it on every new version.
 # All numbers come from sensors in HA (see ha_config/templates/electricity_price.yaml);
 # the card only displays them.

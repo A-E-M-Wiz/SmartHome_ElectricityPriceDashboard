@@ -1,6 +1,6 @@
 # Electricity price dashboard for Home Assistant
 
-**Version 1.0.1** · released 20/12-2026
+**Version 1.1.0** · released 20/12-2026
 
 A custom card for [Home Assistant](https://www.home-assistant.io/) that shows the electricity price
 now, a chart from past to forecast, and the cheap and peak periods ahead.
@@ -8,9 +8,22 @@ now, a chart from past to forecast, and the cheap and peak periods ahead.
 Prices are **total prices** (spot + tariffs + taxes + VAT) for Denmark, from the
 [Strømligning](https://github.com/MTrab/stromligning) integration.
 
+> [!IMPORTANT]
+> **The card alone is not enough.** It only displays sensors, and all calculations are made in Home
+> Assistant. Before the card can show anything, you need:
+> 1. the **Strømligning** integration (from Marketplace/HACS), with its entities renamed to
+>    `sensor.electricity_price_*`
+> 2. the **template sensors** from
+>    [`ha_config/templates/electricity_price.yaml`](https://github.com/A-E-M-Wiz/SmartHome_ElectricityPriceDashboard/blob/main/ha_config/templates/electricity_price.yaml)
+> 3. the **UI helpers** described in
+>    [`template_sensors.md`](https://github.com/A-E-M-Wiz/SmartHome_ElectricityPriceDashboard/blob/main/dashboards/electricity_price/template_sensors.md)
+>
+> See [Installation](#installation) below. If something is missing, the card lists the entities it
+> cannot find.
+
 | Desktop | Mobile |
 |---|---|
-| ![Desktop view](docs/screenshots/electricity-card-desktop.png) | ![Mobile view](docs/screenshots/electricity-card-mobile.png) |
+| ![Desktop view](https://raw.githubusercontent.com/A-E-M-Wiz/SmartHome_ElectricityPriceDashboard/main/docs/screenshots/electricity-card-desktop.png) | ![Mobile view](https://raw.githubusercontent.com/A-E-M-Wiz/SmartHome_ElectricityPriceDashboard/main/docs/screenshots/electricity-card-mobile.png) |
 
 ---
 
@@ -170,7 +183,8 @@ Assistant through its MCP server.
 
 | File | What it is |
 |---|---|
-| [`www/hulen-electricity-card.js`](www/hulen-electricity-card.js) | The custom card |
+| [`dist/hulen-electricity-card.js`](dist/hulen-electricity-card.js) | The custom card |
+| [`hacs.json`](hacs.json) | Lets Marketplace/HACS install the card from this repository |
 | [`ha_config/templates/electricity_price.yaml`](ha_config/templates/electricity_price.yaml) | Template sensors with all calculations |
 | [`dashboards/electricity_price/dashboard.yaml`](dashboards/electricity_price/dashboard.yaml) | Dashboard configuration with the card |
 | [`dashboards/electricity_price/template_sensors.md`](dashboards/electricity_price/template_sensors.md) | How to create the UI helpers |
@@ -241,9 +255,14 @@ Create the helpers described in
 - the template sensors listed there (**Helpers → Template → Sensor**), using the entity IDs shown
 
 #### 4. The card
-1. Copy `www/hulen-electricity-card.js` to `/config/www/`.
+Recommended: install it from **Settings → Marketplace → Add from a GitHub link** (in HACS:
+**⋮ → Custom repositories**) with this repository's URL and type **Dashboard**, then download it.
+Marketplace adds the dashboard resource and shows new versions as updates.
+
+Manual alternative:
+1. Copy `dist/hulen-electricity-card.js` to `/config/www/`.
 2. Add a dashboard resource (**Settings → Dashboards → ⋮ → Resources**):
-   - URL: `/local/hulen-electricity-card.js?v=1.0.1`
+   - URL: `/local/hulen-electricity-card.js?v=1.1.0`
    - Type: *JavaScript module*
 
 #### 5. The dashboard
