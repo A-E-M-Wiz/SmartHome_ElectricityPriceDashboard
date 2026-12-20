@@ -1,6 +1,6 @@
 # Electricity price dashboard for Home Assistant
 
-**Version 1.0.0** · released 13/12-2026
+**Version 1.0.1** · released 20/12-2026
 
 A custom card for [Home Assistant](https://www.home-assistant.io/) that shows the electricity price
 now, a chart from past to forecast, and the cheap and peak periods ahead.
@@ -170,7 +170,7 @@ Assistant through its MCP server.
 
 | File | What it is |
 |---|---|
-| [`www/sommerhulen-electricity-card.js`](www/sommerhulen-electricity-card.js) | The custom card |
+| [`www/hulen-electricity-card.js`](www/hulen-electricity-card.js) | The custom card |
 | [`ha_config/templates/electricity_price.yaml`](ha_config/templates/electricity_price.yaml) | Template sensors with all calculations |
 | [`dashboards/electricity_price/dashboard.yaml`](dashboards/electricity_price/dashboard.yaml) | Dashboard configuration with the card |
 | [`dashboards/electricity_price/template_sensors.md`](dashboards/electricity_price/template_sensors.md) | How to create the UI helpers |
@@ -241,16 +241,16 @@ Create the helpers described in
 - the template sensors listed there (**Helpers → Template → Sensor**), using the entity IDs shown
 
 #### 4. The card
-1. Copy `www/sommerhulen-electricity-card.js` to `/config/www/`.
+1. Copy `www/hulen-electricity-card.js` to `/config/www/`.
 2. Add a dashboard resource (**Settings → Dashboards → ⋮ → Resources**):
-   - URL: `/local/sommerhulen-electricity-card.js?v=1.0.0`
+   - URL: `/local/hulen-electricity-card.js?v=1.0.1`
    - Type: *JavaScript module*
 
 #### 5. The dashboard
 Create a new dashboard, open **⋮ → Raw configuration editor**, and paste
 [`dashboard.yaml`](dashboards/electricity_price/dashboard.yaml).
 It is a panel view with a single card. To add the card to an existing dashboard instead, use the
-`custom:sommerhulen-electricity-card` block from that file in a *Manual* card.
+`custom:hulen-electricity-card` block from that file in a *Manual* card.
 
 ### Card options
 

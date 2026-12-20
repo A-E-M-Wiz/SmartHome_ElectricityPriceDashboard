@@ -1,5 +1,5 @@
 /*
- * SommerHulen – Electricity price card
+ * Hulen – Electricity price card
  * A self-contained Lovelace custom card (no external libraries, fonts or CDNs).
  *
  * The card only DISPLAYS values. All calculations (averages, cheapest/most expensive
@@ -10,11 +10,11 @@
  * Chart: wide cards show past 24 h | all known prices | next 24 forecast hours in one chart;
  * narrow cards show one part at a time (buttons). Too many bars -> the chart scrolls sideways.
  *
- * Install: copy to /config/www/sommerhulen-electricity-card.js and add the dashboard
- * resource /local/sommerhulen-electricity-card.js?v=<N> (JavaScript module).
+ * Install: copy to /config/www/hulen-electricity-card.js and add the dashboard
+ * resource /local/hulen-electricity-card.js?v=<N> (JavaScript module).
  *
  * Configuration – every entity is required:
- *   type: custom:sommerhulen-electricity-card
+ *   type: custom:hulen-electricity-card
  *   area_label: DK2              # optional chip text
  *   decimal: ","                 # optional decimal separator
  *   wide_breakpoint: 900         # optional: card width (px) for the combined 48 h chart
@@ -36,7 +36,7 @@
  *     dishwasher_saving:    sensor.dishwasher_saving_at_best_start             # attribute "recommendation"
  */
 
-const CARD_VERSION = '1.0.0';
+const CARD_VERSION = '1.0.1';
 const HOUR = 3600000;
 
 const REQUIRED_ENTITIES = [
@@ -156,12 +156,12 @@ svg text { font-family: "JetBrains Mono", "SF Mono", "Cascadia Mono", Consolas, 
 }
 `;
 
-class SommerhulenElectricityCard extends HTMLElement {
+class HulenElectricityCard extends HTMLElement {
   setConfig(config) {
     const ents = (config && config.entities) || {};
     const missing = REQUIRED_ENTITIES.filter((k) => !ents[k]);
     if (missing.length) {
-      throw new Error(`sommerhulen-electricity-card: missing entities in the card config: ${missing.join(', ')}`);
+      throw new Error(`hulen-electricity-card: missing entities in the card config: ${missing.join(', ')}`);
     }
     this._config = Object.assign({ area_label: '', decimal: ',', wide_breakpoint: 900 }, config);
     this._ents = ents;
@@ -263,7 +263,7 @@ class SommerhulenElectricityCard extends HTMLElement {
         .map((p) => [(p.lu || p.lc || 0) * 1000, parseFloat(p.s)])
         .filter((p) => Number.isFinite(p[1]));
     } catch (err) {
-      console.warn('sommerhulen-electricity-card: history unavailable', err);
+      console.warn('hulen-electricity-card: history unavailable', err);
       this._history = this._history || [];
     }
     this._historyHour = hourNow;
@@ -626,13 +626,13 @@ class SommerhulenElectricityCard extends HTMLElement {
   }
 }
 
-if (!customElements.get('sommerhulen-electricity-card')) {
-  customElements.define('sommerhulen-electricity-card', SommerhulenElectricityCard);
+if (!customElements.get('hulen-electricity-card')) {
+  customElements.define('hulen-electricity-card', HulenElectricityCard);
   window.customCards = window.customCards || [];
   window.customCards.push({
-    type: 'sommerhulen-electricity-card',
-    name: 'SommerHulen electricity price',
+    type: 'hulen-electricity-card',
+    name: 'Hulen electricity price',
     description: 'Displays the electricity price sensors as glowing hourly bars and fact tiles.',
   });
-  console.info(`%c SOMMERHULEN-ELECTRICITY-CARD %c ${CARD_VERSION} `, 'background:#1b3266;color:#fff', 'background:#34e3b0;color:#000');
+  console.info(`%c HULEN-ELECTRICITY-CARD %c ${CARD_VERSION} `, 'background:#1b3266;color:#fff', 'background:#34e3b0;color:#000');
 }

@@ -1,5 +1,5 @@
-# Electricity price dashboard (custom card v1.0.0)
-# Requires the dashboard resource /local/sommerhulen-electricity-card.js?v=1.0.0 (JavaScript module).
+# Electricity price dashboard (custom card v1.0.1)
+# Requires the dashboard resource /local/hulen-electricity-card.js?v=1.0.1 (JavaScript module).
 # The ?v= value must match CARD_VERSION in the card file; change it on every new version.
 # All numbers come from sensors in HA (see ha_config/templates/electricity_price.yaml);
 # the card only displays them.
@@ -11,7 +11,7 @@ views:
     # Panel view: one card that fills the whole width (phone and PC).
     type: panel
     cards:
-      - type: custom:sommerhulen-electricity-card
+      - type: custom:hulen-electricity-card
         area_label: DK2
         entities:
           current_price: sensor.electricity_price_current_price_vat
