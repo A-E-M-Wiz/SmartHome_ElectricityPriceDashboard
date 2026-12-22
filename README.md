@@ -1,6 +1,6 @@
 # Electricity price dashboard for Home Assistant
 
-**Version 1.1.0** · released 20/12-2026
+**Version 1.2.0** · released 23/12-2026
 
 A custom card for [Home Assistant](https://www.home-assistant.io/) that shows the electricity price
 now, a chart from past to forecast, and the cheap and peak periods ahead.
@@ -15,7 +15,7 @@ Prices are **total prices** (spot + tariffs + taxes + VAT) for Denmark, from the
 >    `sensor.electricity_price_*`
 > 2. the **template sensors** from
 >    [`ha_config/templates/electricity_price.yaml`](https://github.com/A-E-M-Wiz/SmartHome_ElectricityPriceDashboard/blob/main/ha_config/templates/electricity_price.yaml)
-> 3. the **UI helpers** described in
+> 3. the **two number helpers** described in
 >    [`template_sensors.md`](https://github.com/A-E-M-Wiz/SmartHome_ElectricityPriceDashboard/blob/main/dashboards/electricity_price/template_sensors.md)
 >
 > See [Installation](#installation) below. If something is missing, the card lists the entities it
@@ -31,8 +31,9 @@ Prices are **total prices** (spot + tariffs + taxes + VAT) for Denmark, from the
 
 ### Price right now
 - Current price, with a level badge (**cheap**, **normal** or **expensive**) and the
-  difference from the next-24-hour average in %.
-- Next hour, plus the lowest and highest hour in the next 24 hours.
+  difference from today's average in %.
+- Next hour, plus the lowest and highest known hour in the next 24 hours. Until tomorrow's prices are
+  published, fewer hours are known, and the label shows how many (e.g. *18 h low*).
 
 ### Price chart: history, current and forecast
 - **Past 24 h**: recorded prices (grey bars).
@@ -40,7 +41,7 @@ Prices are **total prices** (spot + tariffs + taxes + VAT) for Denmark, from the
   midnight tomorrow after ~13:00 (solid bars).
 - **Forecast**: the next 24 forecast hours after the last published price (dashed bars,
   marked *FORECAST*). These prices can change.
-- Bars are coloured by price level, a dashed line shows the 24-hour average, and a *NOW* marker
+- Bars are coloured by price level, a dashed line shows the average of each day, and a *NOW* marker
   shows the current hour.
 
 ### 15-minute prices, shown as hours
@@ -48,17 +49,16 @@ Danish electricity prices are set per **15 minutes**, while the forecast is per 
 dashboard easy to read, it shows **hours**:
 
 - **Hourly price** = the simple average of the four 15-minute prices in that hour. This applies to
-  the chart bars (past and known prices), *Next hour*, *24 h low / high* and the cheap and peak
-  periods, which always cover whole hours.
+  the chart bars (past and known prices), *Next hour*, *24 h low / high*, the cheap and peak
+  periods and the best 3 hours, which always cover whole hours.
 - **Forecast hours** are used as they are.
 - The **price right now** is the current 15-minute price, so it can differ slightly from the bar
   for the current hour.
-- The **24-hour average**, used for the cheap/expensive levels, and the windows for
-  **best 3 hours** and the **dishwasher** are calculated on the 15-minute prices. A best start
-  can therefore be at a quarter hour, e.g. 02:15.
+- The **dishwasher** is calculated on the 15-minute prices, so its best start can be at a quarter
+  hour, e.g. 02:15.
 
 ### Cheap period and peak period
-Every hour gets a level, relative to the **average price of the next 24 hours**:
+Every hour gets a level, relative to the **average price of its own calendar day**:
 
 | Level | Rule (default) | Colour |
 |---|---|---|
@@ -66,32 +66,37 @@ Every hour gets a level, relative to the **average price of the next 24 hours**:
 | Normal | in between | violet |
 | Expensive | price ≥ 110 % of the average | orange |
 
-From these levels the dashboard calculates two periods:
+From these levels the dashboard finds:
 
-- **Cheap period**: starts at the cheapest known hour and extends to both sides as long as the
-  neighbouring hours are *cheap*. It is exactly the block of green bars around the cheapest hour.
-  The tile also shows the **best 3 hours**, the cheapest 3-hour window in the next 24 hours.
 - **Peak period**: for each day, it starts at that day's most expensive hour and extends to both
   sides as long as the hours are *expensive*. It is the block of orange bars around the day's peak.
   The tile shows the current or next peak, and during a peak it also shows when the next one
-  starts.
+  starts. Expensive hours outside the block, e.g. in the morning, are orange but not part of the peak.
+- **Cheap period**: the block of green bars around the **best 3 hours**, which are the 3 cheapest hours
+  in a row between two peaks. If those hours are not *cheap*, there is no cheap period (*None*). On a
+  day without expensive hours, the day's most expensive hour separates the two sides instead.
 
-Because the periods use the same rule as the bar colours, the tiles and the chart always agree.
+**The periods stay put.** They only use published prices, never the forecast, and they do not move
+with the clock: best 3 hours stays the same until the 3 hours are over. If the next one depends on
+tomorrow's prices, the tile says *Waiting for tomorrow's prices* (published around 13:00).
+
+Because each day has its own average, a bar can change colour at midnight although the price is
+almost the same.
 
 **Changing the definition:** the thresholds are set at the top of
 [`ha_config/templates/electricity_price.yaml`](ha_config/templates/electricity_price.yaml):
 
 ```yaml
-cheap_factor: 0.9          # hour is "cheap" at or below 90 % of the next-24 h average
-expensive_factor: 1.1      # hour is "expensive" at or above 110 % of the next-24 h average
+cheap_factor: 0.9          # hour is "cheap" at or below 90 % of that day's average
+expensive_factor: 1.1      # hour is "expensive" at or above 110 % of that day's average
 ```
 
 After editing, reload the template entities (**Developer tools → YAML → Template entities**).
 The colours, levels and periods all change together.
 
 ### Dishwasher
-Shows the cheapest time to start the dishwasher in the next 24 hours, the cost now versus
-at the best start, and the saving. It is based on two adjustable helpers: energy per run (kWh) and
+Shows the cheapest time to start the dishwasher within the known prices (up to 24 hours ahead), the
+cost now versus at the best start, and the saving. It is based on two adjustable helpers: energy per run (kWh) and
 program duration (minutes).
 
 It is mostly a simple gimmick that shows what the price data can be used for, and the tile is
@@ -100,7 +105,7 @@ tile and its four `dishwasher_*` keys from the card file, then the dishwasher he
 
 ### Now vs. next 24 h
 A gauge showing where the current price sits between the cheapest and the most expensive hour of
-the next 24 hours.
+the known prices in the next 24 hours.
 
 ## Designed for: PC, tablet and phone
 
@@ -118,7 +123,7 @@ The layout adapts to the **width of the card**, not the device, so it also works
 
 Besides giving a quick overview, the cheap and peak periods are ordinary Home Assistant sensors,
 so they can be used by automations. One example is heating: heat during the *cheap period* and
-avoid the *peak period*. Heating control is **not part of this project**, but the sensors are
+avoid the *peak period*, or avoid all *expensive* hours. Heating control is **not part of this project**, but the sensors are
 designed so that the dashboard and an automation can use exactly the same data.
 
 For heating control, see
@@ -135,7 +140,7 @@ For heating control, see
 | Responsive layout | **CSS container queries** and a `ResizeObserver` (the layout follows the card width). |
 | History | Home Assistant WebSocket API (`history/history_during_period`) for the grey past bars. |
 | Logic | **Trigger-based template sensors** (Jinja2, YAML). They recalculate every minute and whenever the prices change. |
-| Helpers | Home Assistant UI template helpers and `input_number` helpers (dishwasher). |
+| Helpers | Two `input_number` helpers (dishwasher). |
 | Data source | [Strømligning](https://github.com/MTrab/stromligning) custom integration (installed via HACS): total prices and forecast. |
 
 **Design principle: the logic lives in Home Assistant.** Every average, level, period and
@@ -158,8 +163,8 @@ Home Assistant:
 - **History**: Home Assistant's built-in [recorder](https://www.home-assistant.io/integrations/recorder/)
   saves every state change of every entity in its database (`home-assistant_v2.db`), by default for
   **10 days**. The grey *past 24 h* bars are read from this history (the current price sensor).
-- **Long-term statistics**: sensors with a `state_class` (e.g. the current price, the 24 h
-  average, low and high and the dishwasher costs) also get hourly statistics, which Home
+- **Long-term statistics**: sensors with a `state_class` (e.g. the current price, today's
+  average, 24 h low and high and the dishwasher costs) also get hourly statistics, which Home
   Assistant keeps indefinitely. They take up very little space and can be used in the built-in
   *History* and *Statistics graph* cards.
 
@@ -187,7 +192,7 @@ Assistant through its MCP server.
 | [`hacs.json`](hacs.json) | Lets Marketplace/HACS install the card from this repository |
 | [`ha_config/templates/electricity_price.yaml`](ha_config/templates/electricity_price.yaml) | Template sensors with all calculations |
 | [`dashboards/electricity_price/dashboard.yaml`](dashboards/electricity_price/dashboard.yaml) | Dashboard configuration with the card |
-| [`dashboards/electricity_price/template_sensors.md`](dashboards/electricity_price/template_sensors.md) | How to create the UI helpers |
+| [`dashboards/electricity_price/template_sensors.md`](dashboards/electricity_price/template_sensors.md) | Number helpers and sensors for automations |
 
 ## Installation
 
@@ -208,7 +213,7 @@ also install it. In addition to the prerequisites, you need:
 - file access to `/config` from your PC (for example the *Samba share* add-on), so it can copy
   the files
 - a few steps done by you in Home Assistant (depending on what your MCP server allows). For
-  example, creating the UI helpers and adding the dashboard resource. Claude Code tells you what
+  example, creating the number helpers and adding the dashboard resource. Claude Code tells you what
   to do.
 
 Ask Claude Code to install the dashboard by following this README.
@@ -235,7 +240,7 @@ provider.
 To use the files as they are, do the same: open the Strømligning device
 (**Settings → Devices & services → Strømligning**), rename it to *Electricity price* and accept
 renaming the entity IDs. Alternatively, keep the default names and search and replace the IDs in
-`electricity_price.yaml` and `template_sensors.md`.
+`electricity_price.yaml`.
 
 #### 2. Template sensors
 1. Copy `ha_config/templates/electricity_price.yaml` to `/config/templates/electricity_price.yaml`.
@@ -246,13 +251,10 @@ renaming the entity IDs. Alternatively, keep the default names and search and re
 3. Check the configuration (**Developer tools → YAML → Check configuration**), then restart Home
    Assistant. For later changes, reloading *Template entities* is enough.
 
-#### 3. UI helpers
-Create the helpers described in
-[`dashboards/electricity_price/template_sensors.md`](dashboards/electricity_price/template_sensors.md):
-
-- 2 number helpers, for dishwasher energy per run and program duration
-  (**Settings → Devices & services → Helpers → Number**)
-- the template sensors listed there (**Helpers → Template → Sensor**), using the entity IDs shown
+#### 3. Number helpers
+Create the 2 number helpers (dishwasher energy per run and program duration) described in
+[`dashboards/electricity_price/template_sensors.md`](dashboards/electricity_price/template_sensors.md)
+(**Settings → Devices & services → Helpers → Number**).
 
 #### 4. The card
 Recommended: install it from **Settings → Marketplace → Add from a GitHub link** (in HACS:
@@ -262,7 +264,7 @@ Marketplace adds the dashboard resource and shows new versions as updates.
 Manual alternative:
 1. Copy `dist/hulen-electricity-card.js` to `/config/www/`.
 2. Add a dashboard resource (**Settings → Dashboards → ⋮ → Resources**):
-   - URL: `/local/hulen-electricity-card.js?v=1.1.0`
+   - URL: `/local/hulen-electricity-card.js?v=1.2.0`
    - Type: *JavaScript module*
 
 #### 5. The dashboard

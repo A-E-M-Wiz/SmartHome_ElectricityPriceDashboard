@@ -20,24 +20,25 @@
  *   wide_breakpoint: 900         # optional: card width (px) for the combined 48 h chart
  *   entities:
  *     current_price:        sensor.electricity_price_current_price_vat          # also used for the past 24 h (history)
- *     current_vs_average:   sensor.electricity_price_current_vs_next_24h_average
+ *     current_vs_average:   sensor.electricity_price_current_vs_today_average   # % above/below today's average
  *     level:                sensor.electricity_price_level                      # state + range_position/range_label
  *     outlook:              sensor.electricity_price_outlook                    # attributes "known" + "forecast" (chart bars)
- *     average:              sensor.electricity_price_next_24h_average
- *     lowest:               sensor.electricity_price_next_24h_lowest
+ *     average:              sensor.electricity_price_today_average
+ *     lowest:               sensor.electricity_price_next_24h_lowest            # attributes start, hours (how many are known)
  *     highest:              sensor.electricity_price_next_24h_highest
- *     cheap_period:         sensor.electricity_price_cheap_period               # state = start; attributes end, hours, average
- *     cheapest_3h_start:    sensor.electricity_price_cheapest_3h_start
+ *     cheap_period:         sensor.electricity_price_cheap_period               # state = start; attributes status, end, hours, average
+ *     cheapest_3h_start:    sensor.electricity_price_cheapest_3h_start              # state = start; attributes status, end
  *     cheapest_3h_average:  sensor.electricity_price_cheapest_3h_average
- *     peak_period:          sensor.electricity_price_peak_period                # state = start; attributes end, hours, average, next_start, next_end
+ *     peak_period:          sensor.electricity_price_peak_period                # state = start; attributes status, end, hours, average, next_start, next_end
  *     dishwasher_best_start: sensor.dishwasher_best_start_time
  *     dishwasher_cost_now:  sensor.dishwasher_cost_if_started_now
  *     dishwasher_cost_best: sensor.dishwasher_cost_at_best_start
  *     dishwasher_saving:    sensor.dishwasher_saving_at_best_start             # attribute "recommendation"
  */
 
-const CARD_VERSION = '1.1.0';
+const CARD_VERSION = '1.2.0';
 const HOUR = 3600000;
+const WAITING = 'Waiting for tomorrow’s prices';
 
 const REQUIRED_ENTITIES = [
   'current_price', 'current_vs_average', 'level', 'average', 'lowest', 'highest',
@@ -289,7 +290,7 @@ class HulenElectricityCard extends HTMLElement {
 
   _bars(list, kind, now) {
     return (Array.isArray(list) ? list : [])
-      .map((h) => ({ t: Date.parse(h.start), v: Number(h.price), kind, level: h.level }))
+      .map((h) => ({ t: Date.parse(h.start), v: Number(h.price), kind, level: h.level, average: parseFloat(h.average) }))
       .filter((b) => Number.isFinite(b.t) && Number.isFinite(b.v) && b.t + HOUR > now);
   }
 
@@ -361,7 +362,7 @@ class HulenElectricityCard extends HTMLElement {
     if (!n) return '';
     const step = plotW / n;
     const bw = Math.max(2, step * 0.72);
-    const values = bars.map((b) => b.v).filter(Number.isFinite);
+    const values = bars.flatMap((b) => [b.v, b.average]).filter(Number.isFinite);
     const vmax = Math.max(...values, 0.5);
     const ymax = vmax / 0.8; // leave head-room for the price labels
     const y = (v) => padT + (1 - v / ymax) * plotH;
@@ -387,12 +388,14 @@ class HulenElectricityCard extends HTMLElement {
     }
     svg += `<line x1="${padL}" x2="${width - padR}" y1="${padT + plotH}" y2="${padT + plotH}" stroke="rgba(140,170,230,0.25)"/>`;
 
-    // average line over the future part
-    const fut = bars.filter((b) => b.kind !== 'past');
-    if (d.avg && fut.length) {
-      const ya = y(d.avg).toFixed(1);
-      const xa = xOf(fut[0].t);
-      svg += `<line x1="${xa}" x2="${width - padR}" y1="${ya}" y2="${ya}" stroke="rgba(230,237,247,0.35)" stroke-dasharray="5 4"/>`;
+    // average line: one piece per day, because every hour is compared with the average of its own day
+    for (let i = 0, from = 0; i < n; i++) {
+      if (i + 1 < n && bars[i + 1].average === bars[from].average) continue;
+      if (Number.isFinite(bars[from].average)) {
+        const ya = y(bars[from].average).toFixed(1);
+        svg += `<line x1="${(padL + step * from).toFixed(1)}" x2="${(padL + step * (i + 1)).toFixed(1)}" y1="${ya}" y2="${ya}" stroke="rgba(230,237,247,0.35)" stroke-dasharray="5 4"/>`;
+      }
+      from = i + 1;
     }
 
     // NOW marker (drawn behind the bars and labels)
@@ -490,22 +493,24 @@ class HulenElectricityCard extends HTMLElement {
     const nextHour = d.next[1];
     const lowT = Date.parse(this._attr('lowest', 'start'));
     const highT = Date.parse(this._attr('highest', 'start'));
+    // fewer than 24 hours are known until tomorrow's prices are published
+    const span = `${Number(this._attr('lowest', 'hours')) || 24} h`;
     const hero = `
       <div class="hero">
         <div class="panel now ${lvlClass}">
           <div class="lbl">Now · ${this._time(d.nowHour)}–${this._time(d.nowHour + HOUR)}</div>
           <div class="big"><span class="num mono">${this._n(current)}</span><span class="unit">kr/kWh</span></div>
           <div class="row">${lvlClass ? `<span class="lvl ${lvlClass}">${lvl.toUpperCase()}</span>` : ''}
-            <span class="delta">${Number.isFinite(pct) ? `${pct > 0 ? '+' : ''}${Math.round(pct)} % vs. next 24 h average` : ''}</span></div>
+            <span class="delta">${Number.isFinite(pct) ? `${pct > 0 ? '+' : ''}${Math.round(pct)} % vs. today’s average` : ''}</span></div>
         </div>
         <div class="mini">
           <div class="panel m"><div class="lbl">Next hour</div>
             <div class="mv mono ${nextHour ? nextHour.level : ''}">${nextHour ? this._n(nextHour.v) : '–'}</div>
             <div class="ms">${nextHour ? this._time(nextHour.t) : ''}</div></div>
-          <div class="panel m"><div class="lbl">24 h low</div>
+          <div class="panel m"><div class="lbl">${span} low</div>
             <div class="mv mono cheap">${this._n(this._num('lowest'))}</div>
             <div class="ms">${this._time(lowT)}</div></div>
-          <div class="panel m"><div class="lbl">24 h high</div>
+          <div class="panel m"><div class="lbl">${span} high</div>
             <div class="mv mono expensive">${this._n(this._num('highest'))}</div>
             <div class="ms">${this._time(highT)}</div></div>
         </div>
@@ -528,26 +533,27 @@ class HulenElectricityCard extends HTMLElement {
     const chart = `
       <div class="panel chart">
         <div class="ph"><div class="phl"><span class="lbl">${title}</span>
-          <span class="avg"><i></i>Avg next 24 h ${this._n(d.avg)}</span></div>${seg}</div>
+          <span class="avg"><i></i>Day average · today ${this._n(d.avg)}</span></div>${seg}</div>
         <div class="scroller">${this._chart(bars, chartW, d, wide ? 12 : 14)}</div>
       </div>`;
     this._scrollKey = `${wide}-${view}`;
 
     // ----- fact tiles (all values from sensors) -----
-    // Built in this order: dishwasher, cheap period, peak period, now vs. next 24 h.
+    // Built in this order: dishwasher, cheap period, peak period, now vs. next hours.
     // Shown as: cheap period, peak period (most important, right under the chart), dishwasher, now vs.
     const tiles = [];
 
     const startNow = this._attr('dishwasher_saving', 'recommendation') === 'start_now';
     const best = this._time_of('dishwasher_best_start');
+    const dwKnown = Number.isFinite(best); // unknown if the program does not fit within the published prices
     const costNow = this._num('dishwasher_cost_now');
     const costBest = this._num('dishwasher_cost_best');
     const saving = this._num('dishwasher_saving');
     tiles.push(`
       <div class="panel tile"><div class="th"><ha-icon icon="mdi:dishwasher"></ha-icon><span class="lbl">Dishwasher</span></div>
         <div class="tv mono ${startNow ? 'cheap' : ''}">${startNow ? 'Start now' : this._time(best)}</div>
-        <div class="ts">${startNow ? `${this._n(costNow)} kr per run` : `Best start · ${this._in(best - d.now)}`}</div>
-        <div class="tf">${startNow ? 'No cheaper time in the next 24 h'
+        <div class="ts">${!dwKnown ? WAITING : startNow ? `${this._n(costNow)} kr per run` : `Best start · ${this._in(best - d.now)}`}</div>
+        <div class="tf">${!dwKnown ? 'Too few known hours for a full run' : startNow ? `No cheaper time in the next ${span}`
           : `${this._n(costBest)} kr vs. ${this._n(costNow)} kr now · <span class="cheap">save ${this._n(saving)} kr</span>`}</div>
       </div>`);
 
@@ -557,12 +563,20 @@ class HulenElectricityCard extends HTMLElement {
     const cpKnown = Number.isFinite(cpStart);
     const cpNow = cpKnown && cpStart <= d.now;
     const loStart = this._time_of('cheapest_3h_start');
-    const loNow = loStart <= d.now;
+    const loKnown = Number.isFinite(loStart);
+    const cpNone = this._attr('cheap_period', 'status') === 'none';
+    let cpText = WAITING;
+    if (cpKnown) cpText = `Average ${this._n(Number(this._attr('cheap_period', 'average')))} kr/kWh${cpNow ? '' : ` · ${this._in(cpStart - d.now)}`}`;
+    else if (cpNone) cpText = 'No cheap hours around Best 3 h';
+    let loText = WAITING.toLowerCase();
+    if (loKnown) {
+      loText = `<span class="mono cheap">${loStart <= d.now ? 'Now' : this._time(loStart)}–${this._time(Date.parse(this._attr('cheapest_3h_start', 'end')))}</span> · ${this._n(this._num('cheapest_3h_average'))}`;
+    }
     tiles.push(`
       <div class="panel tile"><div class="th"><ha-icon icon="mdi:leaf"></ha-icon><span class="lbl">Cheap period${cpKnown && cpHours > 0 ? ` · ${cpHours} h` : ''}</span></div>
-        <div class="tv mono cheap">${cpKnown ? `${cpNow ? 'Now' : this._time(cpStart)}–${this._time(cpEnd)}` : '–'}</div>
-        <div class="ts">${cpKnown ? `Average ${this._n(Number(this._attr('cheap_period', 'average')))} kr/kWh` : 'No cheap hours in the known prices'}</div>
-        <div class="tf">Best 3 h: <span class="mono cheap">${loNow ? 'Now' : this._time(loStart)}–${this._time(loStart + 3 * HOUR)}</span> · ${this._n(this._num('cheapest_3h_average'))}</div>
+        <div class="tv mono cheap">${cpKnown ? `${cpNow ? 'Now' : this._time(cpStart)}–${this._time(cpEnd)}` : cpNone ? 'None' : '–'}</div>
+        <div class="ts">${cpText}</div>
+        <div class="tf">${cpKnown || loKnown ? `Best 3 h: ${loText}` : 'Published around 13:00'}</div>
       </div>`);
 
     const hiStart = this._time_of('peak_period');
@@ -572,15 +586,16 @@ class HulenElectricityCard extends HTMLElement {
     const hiNow = hiKnown && hiStart <= d.now;
     const nxStart = Date.parse(this._attr('peak_period', 'next_start'));
     const nxEnd = Date.parse(this._attr('peak_period', 'next_end'));
+    const hiNone = this._attr('peak_period', 'status') === 'none';
     let hiFoot;
-    if (!hiKnown) hiFoot = 'Waiting for tomorrow’s prices';
+    if (!hiKnown) hiFoot = hiNone ? 'Prices are even' : 'Published around 13:00';
     else if (!hiNow) hiFoot = `Starts ${this._in(hiStart - d.now)}`;
     else if (Number.isFinite(nxStart)) hiFoot = `Next: <span class="mono expensive">${this._time(nxStart)}–${this._time(nxEnd)}</span> · ${this._in(nxStart - d.now)}`;
     else hiFoot = 'No next peak in the known prices yet';
     tiles.push(`
       <div class="panel tile"><div class="th"><ha-icon icon="mdi:alert-octagon-outline"></ha-icon><span class="lbl">Peak period${hiKnown && hiHours > 0 ? ` · ${hiHours} h` : ''}</span></div>
-        <div class="tv mono expensive">${hiKnown ? `${hiNow ? 'Now' : this._time(hiStart)}–${this._time(hiEnd)}` : '–'}</div>
-        <div class="ts">${hiKnown ? `Average ${this._n(Number(this._attr('peak_period', 'average')))} kr/kWh` : 'No expensive hours in the known prices'}</div>
+        <div class="tv mono expensive">${hiKnown ? `${hiNow ? 'Now' : this._time(hiStart)}–${this._time(hiEnd)}` : hiNone ? 'None' : '–'}</div>
+        <div class="ts">${hiKnown ? `Average ${this._n(Number(this._attr('peak_period', 'average')))} kr/kWh` : hiNone ? 'No expensive hours in the known prices' : WAITING}</div>
         <div class="tf">${hiFoot}</div>
       </div>`);
 
@@ -588,7 +603,7 @@ class HulenElectricityCard extends HTMLElement {
     const verdict = RANGE_TEXT[this._attr('level', 'range_label')] || ['–', ''];
     const pill = pos > 80 ? 'right' : pos < 20 ? 'left' : '';
     tiles.push(`
-      <div class="panel tile"><div class="th"><ha-icon icon="mdi:gauge"></ha-icon><span class="lbl">Now vs. next 24 h</span></div>
+      <div class="panel tile"><div class="th"><ha-icon icon="mdi:gauge"></ha-icon><span class="lbl">Now vs. next ${span}</span></div>
         <div class="tv ${verdict[1]}">${verdict[0]}</div>
         ${Number.isFinite(pos) ? `<div class="rng"><div class="rmark" style="left:${pos.toFixed(1)}%"><span class="rnow mono ${pill}">Now ${this._n(current)}</span></div></div>` : ''}
         <div class="rends mono"><span class="cheap">${this._n(this._num('lowest'))} · ${this._time(lowT)}</span><span class="expensive">${this._n(this._num('highest'))} · ${this._time(highT)}</span></div>
